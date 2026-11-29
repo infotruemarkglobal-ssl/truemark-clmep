@@ -41,14 +41,35 @@ async function checkStorage(): Promise<{ provider: "local" | "s3"; status: Compo
 
   if (provider === "s3") {
     try {
-      const { HeadBucketCommand } = await import("@aws-sdk/client-s3");
+      const { HeadBucketCommand, HeadObjectCommand } = await import("@aws-sdk/client-s3");
       const client = await makeS3Client();
-      const ok = await withTimeout(
-        client.send(new HeadBucketCommand({ Bucket: getBucket() })).then(() => true as const),
-        CHECK_TIMEOUT_MS,
-      );
+      const bucket = getBucket();
+      const probe = async () => {
+        try {
+          await client.send(new HeadBucketCommand({ Bucket: bucket }));
+          return true as const;
+        } catch (err) {
+          // An object-scoped token (the safer kind on Cloudflare R2) cannot HeadBucket and gets a 403 even though uploads and
+          // downloads work. Ask for an object that does not exist instead: "not found" proves the endpoint, bucket and credentials
+          // all work; "denied" or anything else is a real failure.
+          const code = (err as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode;
+          if (code !== 403) throw err;
+          try {
+            await client.send(new HeadObjectCommand({ Bucket: bucket, Key: ".health-probe" }));
+            return true as const;
+          } catch (inner) {
+            const innerCode = (inner as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode;
+            if (innerCode === 404) return true as const;
+            throw inner;
+          }
+        }
+      };
+      const ok = await withTimeout(probe(), CHECK_TIMEOUT_MS);
       return { provider, status: ok ? "connected" : "error", latencyMs: Date.now() - start };
-    } catch {
+    } catch (err) {
+      // Name and HTTP status only (no keys, no bucket): enough to tell a bad token from a bad endpoint in the server logs.
+      const e = err as { name?: string; $metadata?: { httpStatusCode?: number } };
+      console.error("[health] storage check failed:", e.name ?? "error", e.$metadata?.httpStatusCode ?? "");
       return { provider, status: "error", latencyMs: Date.now() - start };
     }
   }
