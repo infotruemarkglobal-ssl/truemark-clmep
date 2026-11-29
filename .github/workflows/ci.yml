@@ -48,6 +48,13 @@ jobs:
           node-version: 22
           cache: npm
 
+      # Node 22 ships npm 10, but package-lock.json is written by the developers' npm 11 (and by Vercel). The two read each other's
+      # lockfiles differently: npm 10 `npm ci` rejects an npm-11 lockfile as "Missing: @swc/helpers" even when it is fine, which
+      # failed every CI run from 2026-11-18 on and hid everything after it (typecheck, lint, drift check, the tests). Pin the npm
+      # that writes the lockfile. Bump this deliberately, together with the developers' npm.
+      - name: Use the same npm as the lockfile
+        run: npm install -g npm@11.9.0
+
       - run: npm ci
 
       # ISO 27001 A.5.24/A.8.8 — continuous dependency-vulnerability visibility,

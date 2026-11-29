@@ -33,9 +33,10 @@ jest.mock("@/lib/auth", () => ({
   getCachedSession: jest.fn(),
 }));
 
-jest.mock("@/lib/audit", () => ({
-  auditLog: jest.fn().mockResolvedValue(undefined),
-}));
+// The REAL audit module, not a stub: the routes under test call prepareAuditEntry() (hash-chained audit rows written in the same
+// transaction as the change) and the duplicate-decision guard reads the CERTIFICATE_ISSUED row the first request wrote. A stub with
+// only auditLog() made those paths throw or misfire. Rows are removed in afterAll (auditLog.deleteMany by user).
+jest.mock("@/lib/audit", () => jest.requireActual("@/lib/audit"));
 
 // Return unique cert numbers to avoid unique-constraint conflicts across tests
 jest.mock("@/lib/certificates", () => ({

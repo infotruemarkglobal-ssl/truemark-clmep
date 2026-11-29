@@ -1,21 +1,31 @@
 version: 2
 updates:
+  # Minor and patch updates only, once a month, a few at a time. Major versions are NOT proposed: the ones this project depends on
+  # (next-auth beta, prisma 7, next 16, signpdf, nodemailer, the AI SDK) each need a deliberate, tested upgrade (see TECH_DEBT.md),
+  # not an automatic pull request that fails the build. Upgrade a major by hand, then remove it from `ignore` if wanted.
   - package-ecosystem: "npm"
     directory: "/"
     schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 10
+      interval: "monthly"
+    open-pull-requests-limit: 3
     groups:
       minor-and-patch:
         update-types:
           - "minor"
           - "patch"
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     labels:
       - "dependencies"
 
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
-      interval: "weekly"
+      interval: "monthly"
+    open-pull-requests-limit: 2
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     labels:
       - "dependencies"

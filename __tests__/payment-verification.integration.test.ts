@@ -27,9 +27,10 @@ jest.mock("@/lib/db", () => {
   return { db: new PrismaClient({ adapter }) };
 });
 
-jest.mock("@/lib/audit", () => ({
-  auditLog: jest.fn().mockResolvedValue(undefined),
-}));
+// The REAL audit module, not a stub: the routes under test call prepareAuditEntry() (hash-chained audit rows written in the same
+// transaction as the change) and the duplicate-decision guard reads the CERTIFICATE_ISSUED row the first request wrote. A stub with
+// only auditLog() made those paths throw or misfire. Rows are removed in afterAll (auditLog.deleteMany by user).
+jest.mock("@/lib/audit", () => jest.requireActual("@/lib/audit"));
 
 // Prevent real Inngest calls when enrolment confirmation email is dispatched
 jest.mock("@/inngest/client", () => ({
