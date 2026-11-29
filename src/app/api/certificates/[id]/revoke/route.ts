@@ -86,7 +86,8 @@ export async function PATCH(
   ]);
 
   // Tell Truvera the certificate was withdrawn (id only; the reason never leaves CLMEP). Best effort: never undoes the revocation.
-  await queueTruveraEvent("certificate.withdrawn", certificate.id);
+  // The suffix makes a second withdrawal (after an appeal restored the certificate) a new event rather than a swallowed duplicate.
+  await queueTruveraEvent("certificate.withdrawn", certificate.id, { suffix: String(certificate.revokedAt?.getTime() ?? Date.now()) });
 
   // Notify the certificate holder — best-effort, must not undo revocation
   await db.notification.create({

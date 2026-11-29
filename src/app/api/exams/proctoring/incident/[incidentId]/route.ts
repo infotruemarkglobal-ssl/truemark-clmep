@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { can } from "@/lib/permissions";
 import { auditLog } from "@/lib/audit";
+import { personAssignable } from "@/lib/truvera-governance";
 
 const schema = z.object({
   reviewNote: z.string().max(1000).optional().nullable(),
@@ -23,11 +24,28 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ in
   }
 
   const { incidentId } = await params;
-  const incident = await db.proctoringIncident.findUnique({ where: { id: incidentId } });
+  const incident = await db.proctoringIncident.findUnique({
+    where: { id: incidentId },
+    include: {
+      session: { select: { id: true, proctorId: true, attempt: { select: { examPaper: { select: { scheme: { select: { code: true } } } } } } } },
+    },
+  });
   if (!incident) return NextResponse.json({ error: "Incident not found" }, { status: 404 });
 
   const body = schema.safeParse(await req.json());
   if (!body.success) return NextResponse.json({ error: body.error.flatten() }, { status: 400 });
+
+  // Reviewing an incident is invigilating: the certification body (Truvera) governs who may, once TRUVERA_ENFORCE=true. The first
+  // authorised reviewer also becomes the session's proctor of record, so CLMEP records who invigilated each sitting.
+  const assignable = await personAssignable({
+    userId: session.user.id,
+    role: "invigilator",
+    schemeCode: incident.session.attempt.examPaper.scheme?.code ?? null,
+  });
+  if (!assignable.ok) return NextResponse.json({ error: assignable.error }, { status: 403 });
+  if (!incident.session.proctorId) {
+    await db.proctoringSession.updateMany({ where: { id: incident.session.id, proctorId: null }, data: { proctorId: session.user.id } });
+  }
 
   const updated = await db.proctoringIncident.update({
     where: { id: incidentId },

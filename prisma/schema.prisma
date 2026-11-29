@@ -751,6 +751,12 @@ model CertificationDecision {
   justification          String
   decidedAt              DateTime @default(now())
 
+  // An appeal decided by the certification body (Truvera) can overturn this decision. The decision and its history are never
+  // deleted: it is marked, with the body's case reference (no names or reasons) and the date.
+  overturnedAt           DateTime?
+  overturnOutcome        String?  @db.VarChar(20) // upheld | partly_upheld
+  overturnReasonRef      String?  @db.VarChar(100)
+
   attempt              ExamAttempt  @relation(fields: [attemptId], references: [id])
   certificationOfficer User         @relation("CertificationOfficer", fields: [certificationOfficerId], references: [id])
   certificate          Certificate?
@@ -772,6 +778,9 @@ model Certificate {
   expiresAt         DateTime?
   revokedAt         DateTime?
   revocationReason  String?
+  // Set while SUSPENDED (cleared on reinstatement); the history stays in the audit log.
+  suspendedAt       DateTime?
+  suspensionReason  String?
   pdfUrl            String?
   openBadgeJson     String?
   openBadgeJwt      String?

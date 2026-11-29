@@ -7,6 +7,7 @@ import { generateCertificateNumber, generateOpenBadgeJwt, generateQrCode } from 
 import { can } from "@/lib/permissions";
 import { USER_ROLES, RENEWAL_WARNINGS_DAYS } from "@/lib/constants";
 import { addMonths, addDays, subMonths } from "date-fns";
+import { queueTruveraEvent } from "@/lib/truvera-outbound";
 
 const OFFICER_ROLES = [USER_ROLES.SUPER_ADMIN, USER_ROLES.CERTIFICATION_OFFICER];
 
@@ -387,6 +388,11 @@ export async function POST(
     }),
     db.auditLog.create({ data: auditEntry }),
   ]);
+
+  // A renewal changes the certificate number and expiry on the same record: tell Truvera now (id only) instead of leaving it to the
+  // next scheduled read. It is reported as `certificate.issued` (the contract has no renewal type); the suffix is the new expiry, so
+  // each renewal is its own event. Best effort: never undoes the renewal.
+  await queueTruveraEvent("certificate.issued", cert.id, { suffix: `renewed-${expiresAt.getTime()}` });
 
   // Notify the holder (best-effort — outside transaction)
   await db.notification.create({
