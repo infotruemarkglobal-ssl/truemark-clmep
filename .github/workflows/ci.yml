@@ -9,10 +9,10 @@ jobs:
   build-and-check:
     runs-on: ubuntu-latest
 
-    # A local, disposable Postgres — used ONLY as scratch space for the schema-drift
-    # check below. It holds no real data and is never touched by the test suite,
-    # which runs against the real Neon CI branch (TEST_DIRECT_URL secret) so it
-    # exercises the actual driver adapter and Postgres behavior the app runs on.
+    # A local, disposable Postgres 16, started fresh for every run. It holds no real data. It serves two purposes: scratch space for
+    # the schema-drift check, and the database the whole test suite runs against (a separate database, clmep_test, created below).
+    # Nothing outside GitHub is needed: the tests used to run against a Neon branch through repo secrets, which (a) is not what
+    # production runs on (Supabase) and (b) went unreachable, failing CI for reasons unrelated to the code.
     services:
       postgres:
         image: postgres:16-alpine
@@ -20,7 +20,7 @@ jobs:
           POSTGRES_DB: clmep_ci
           # Superuser must be named "postgres" — migration 20260422000010_rls_app_role
           # grants neondb_app TO postgres and sets ALTER DEFAULT PRIVILEGES FOR ROLE
-          # postgres, matching Neon's superuser name in production. A differently-named
+          # postgres, matching the superuser name the migrations expect. A differently-named
           # superuser here would make that migration fail replaying against this scratch DB.
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: clmep_ci_password
@@ -32,13 +32,10 @@ jobs:
           --health-timeout 5s
           --health-retries 10
 
-    # GitHub Actions forbids reading `secrets` directly inside step `if:`
-    # conditions — it's only usable in `env:`/`with:`. Route it through a
-    # job-level env var (env context IS allowed in `if:`) so the two test
-    # steps below can check whether the secret exists without failing to
-    # parse the workflow.
     env:
-      HAS_TEST_SECRETS: ${{ secrets.TEST_DIRECT_URL != '' }}
+      # The test database on the container above. Not a secret: it exists only for the length of this run.
+      TEST_DATABASE_URL: postgresql://postgres:clmep_ci_password@localhost:5432/clmep_test
+      TEST_DIRECT_URL: postgresql://postgres:clmep_ci_password@localhost:5432/clmep_test
 
     steps:
       - uses: actions/checkout@v4
@@ -108,44 +105,26 @@ jobs:
             --script \
             --exit-code
 
-      # Runs against the real Neon CI branch — matches this repo's existing
-      # TEST_DATABASE_URL/TEST_DIRECT_URL convention (see prisma.config.ts and the
-      # __tests__/*.integration.test.ts files, which read TEST_DATABASE_URL
-      # directly). Keeps migrations on that branch current before testing against it.
-      #
-      # Skips cleanly (does not fail the build) until TEST_DIRECT_URL /
-      # TEST_DATABASE_URL / AUTH_SECRET are added as repo secrets — see the
-      # warning below. Remove the `if:` guards once they're configured.
-      - name: Apply migrations to the CI test database
-        if: ${{ env.HAS_TEST_SECRETS == 'true' }}
+      # The test suite runs against its own database on the container (the drift check above uses clmep_ci as scratch space).
+      - name: Create the test database
         env:
-          TEST_DIRECT_URL: ${{ secrets.TEST_DIRECT_URL }}
+          PGPASSWORD: clmep_ci_password
+        run: psql -h localhost -U postgres -d clmep_ci -c 'CREATE DATABASE clmep_test'
+
+      - name: Apply migrations to the test database
         run: npx prisma migrate deploy
 
       # Schema migrations only cover tables/columns — the permission *catalogue*
       # (Permission + RolePermission rows, driven by src/lib/permission-definitions.ts)
       # is a separate, additive sync with no migration-file mechanism of its own.
       # Without this step, any test exercising a can()-gated route added or changed
-      # here fails on this branch until someone runs the sync by hand — exactly what
-      # happened when the gdpr:read/gdpr:manage permissions were added but never
-      # synced to this database. Safe to run every time: only adds missing grants,
-      # never removes one (an admin's live revocation in the Permission Matrix UI
-      # is never touched).
-      - name: Sync permission catalogue to the CI test database
-        if: ${{ env.HAS_TEST_SECRETS == 'true' }}
-        env:
-          TEST_DIRECT_URL: ${{ secrets.TEST_DIRECT_URL }}
+      # here fails until the sync has run. Safe to run every time: only adds missing
+      # grants, never removes one.
+      - name: Sync permission catalogue to the test database
         run: npx ts-node --project tsconfig.seed.json prisma/sync-permissions.ts
 
       - name: Run tests
-        if: ${{ env.HAS_TEST_SECRETS == 'true' }}
         env:
-          TEST_DATABASE_URL: ${{ secrets.TEST_DATABASE_URL }}
-          TEST_DIRECT_URL: ${{ secrets.TEST_DIRECT_URL }}
-          AUTH_SECRET: ${{ secrets.AUTH_SECRET }}
+          # A throwaway signing secret for this run; the tests never see a real one.
+          AUTH_SECRET: ci-only-auth-secret-not-used-anywhere-else-0123456789
         run: npm run test:ci
-
-      - name: Warn if tests were skipped
-        if: ${{ env.HAS_TEST_SECRETS != 'true' }}
-        run: |
-          echo "::warning::Automated tests were SKIPPED — TEST_DIRECT_URL repo secret is not configured. Add TEST_DATABASE_URL, TEST_DIRECT_URL, and AUTH_SECRET as repo secrets to enable them."
