@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { auditLog } from "@/lib/audit";
 import { can } from "@/lib/permissions";
 import { inngest, EVENTS } from "@/inngest/client";
+import { examinerAssignable } from "@/lib/truvera-governance";
 
 // Vercel Pro required for maxDuration > 10.
 // Grade submission involves multiple DB writes and Inngest event.
@@ -193,6 +194,19 @@ export async function POST(
   if (attempt.userId === session.user.id) {
     return NextResponse.json({ error: "Forbidden — you cannot grade your own attempt" }, { status: 403 });
   }
+
+  // The certification body (Truvera) governs who may assess: this grader must be an authorised examiner for the scheme, and its own
+  // impartiality check on this candidate must not block them. Refuses before anything is written. Off until TRUVERA_ENFORCE / the link are set.
+  const scheme = attempt.examPaper.schemeId
+    ? await db.certificationScheme.findUnique({ where: { id: attempt.examPaper.schemeId }, select: { code: true } })
+    : null;
+  const assignable = await examinerAssignable({
+    examinerId: session.user.id,
+    candidateId: attempt.userId,
+    schemeCode: scheme?.code ?? null,
+    attemptId,
+  });
+  if (!assignable.ok) return NextResponse.json({ error: assignable.error }, { status: 403 });
 
   const allQuestions = attempt.examPaper.sections.flatMap((s) => s.questions);
 

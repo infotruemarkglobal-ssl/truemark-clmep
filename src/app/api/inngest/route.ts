@@ -12,6 +12,7 @@ import { applicationAutoApprove } from "@/inngest/functions/applicationAutoAppro
 import { instalmentCharges } from "@/inngest/functions/instalmentCharges";
 import { surveillanceScheduling } from "@/inngest/functions/surveillanceScheduling";
 import { auditAnchor } from "@/inngest/functions/auditAnchor";
+import { truveraEvents } from "@/inngest/functions/truveraEvents";
 import { securityReviewCadence } from "@/inngest/functions/securityReviewCadence";
 
 export const { GET, POST, PUT } = serve({
@@ -34,5 +35,6 @@ export const { GET, POST, PUT } = serve({
     surveillanceScheduling,
     auditAnchor,
     securityReviewCadence,
+    truveraEvents,
   ],
 });

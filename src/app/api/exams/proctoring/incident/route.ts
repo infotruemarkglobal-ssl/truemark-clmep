@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { auditLog } from "@/lib/audit";
 import { z } from "zod";
 import { rateLimit } from "@/lib/rate-limit";
+import { queueTruveraEvent } from "@/lib/truvera-outbound";
 
 const INCIDENT_TYPES = [
   "tab_switch", "fullscreen_exit", "copy_paste", "suspicious_movement",
@@ -153,6 +154,9 @@ export async function POST(req: NextRequest) {
           proctoringSessionId,
         },
       });
+
+      // An attempt voided for exam-integrity violations is the incident the body must count (id only). Best effort.
+      await queueTruveraEvent("incident.raised", proctoringSession.attempt.id);
 
       return NextResponse.json({ ok: true, terminated: true });
     }

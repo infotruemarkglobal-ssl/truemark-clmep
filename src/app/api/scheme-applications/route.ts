@@ -6,6 +6,7 @@ import { auditLog } from "@/lib/audit";
 import { inngest, EVENTS } from "@/inngest/client";
 import { USER_ROLES } from "@/lib/constants";
 import { can } from "@/lib/permissions";
+import { schemeRunnable } from "@/lib/truvera-governance";
 
 // Still used to scope the notify-officers query below (a legitimate data
 // lookup, not an access gate) — the GET gate itself now uses can().
@@ -55,6 +56,10 @@ export async function POST(req: NextRequest) {
   }
 
   const scheme = course.scheme;
+
+  // A scheme the certification body has not approved cannot be applied for (off until TRUVERA_ENFORCE=true).
+  const runnable = await schemeRunnable(scheme.code);
+  if (!runnable.ok) return NextResponse.json({ error: runnable.error }, { status: 422 });
 
   // Guard: prevent duplicate pending applications
   const alreadyPending = await db.schemeApplication.findFirst({

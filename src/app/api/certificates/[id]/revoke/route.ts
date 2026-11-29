@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { can } from "@/lib/permissions";
 import { rateLimit } from "@/lib/rate-limit";
 import { prepareAuditEntry } from "@/lib/audit";
+import { queueTruveraEvent } from "@/lib/truvera-outbound";
 
 const schema = z.object({
   reason: z.string().min(10).max(1000),
@@ -83,6 +84,9 @@ export async function PATCH(
     }),
     db.auditLog.create({ data: auditEntry }),
   ]);
+
+  // Tell Truvera the certificate was withdrawn (id only; the reason never leaves CLMEP). Best effort: never undoes the revocation.
+  await queueTruveraEvent("certificate.withdrawn", certificate.id);
 
   // Notify the certificate holder — best-effort, must not undo revocation
   await db.notification.create({

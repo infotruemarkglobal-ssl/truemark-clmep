@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { USER_ROLES } from "@/lib/constants";
 import { auditLog } from "@/lib/audit";
 import { can } from "@/lib/permissions";
+import { personAssignable, schemeRunnable } from "@/lib/truvera-governance";
 
 const ALLOWED = [USER_ROLES.SUPER_ADMIN, USER_ROLES.CERTIFICATION_OFFICER, USER_ROLES.TRAINER];
 const ADMIN_ROLES = [USER_ROLES.SUPER_ADMIN, USER_ROLES.CERTIFICATION_OFFICER];
@@ -41,6 +42,21 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
   const body = schema.safeParse(await req.json());
   if (!body.success) return NextResponse.json({ error: body.error.flatten() }, { status: 400 });
+
+  // Publishing OFFERS the course. The certification body (Truvera) governs this once TRUVERA_ENFORCE=true: the scheme must have an
+  // approved version, and a trainer who publishes a taught course must be authorised as a trainer for that scheme.
+  if (body.data.status === "PUBLISHED" && course.status !== "PUBLISHED" && course.schemeId) {
+    const scheme = await db.certificationScheme.findUnique({ where: { id: course.schemeId }, select: { code: true } });
+    const runnable = await schemeRunnable(scheme?.code);
+    if (!runnable.ok) return NextResponse.json({ error: runnable.error }, { status: 422 });
+
+    const taught = !(body.data.examOnly ?? course.examOnly);
+    const creator = await db.user.findUnique({ where: { id: course.creatorId }, select: { role: true } });
+    if (taught && creator?.role === USER_ROLES.TRAINER) {
+      const assignable = await personAssignable({ userId: course.creatorId, role: "trainer", schemeCode: scheme?.code });
+      if (!assignable.ok) return NextResponse.json({ error: assignable.error }, { status: 403 });
+    }
+  }
 
   const updated = await db.course.update({
     where: { id },

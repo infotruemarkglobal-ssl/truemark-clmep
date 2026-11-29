@@ -77,6 +77,7 @@ model User {
   surveillanceReviewsAsReviewer SurveillanceReview[] @relation("SurveillanceReviewer")
   coursesCreated          Course[]                @relation("CourseCreator")
   apiKeysCreated          ApiKey[]
+  truveraPersonnel        TruveraPersonnel[]
   ssoLoginTickets         SsoLoginTicket[]
   examsCreated            ExamPaper[]             @relation("ExamCreator")
   certificationDecisions  CertificationDecision[] @relation("CertificationOfficer")
@@ -1634,4 +1635,63 @@ model CertificateTermsAck {
 
   @@unique([certificateId, userId])
   @@map("certificate_terms_acks")
+}
+
+// ─── TRUVERA LINK (the certification body's management system) ────────────────
+// Truvera governs, CLMEP operates. Truvera pushes approved scheme versions and
+// examiner / invigilator / trainer authorisations here; CLMEP records them and
+// (when TRUVERA_ENFORCE=true) refuses to run an unapproved scheme or use an
+// unauthorised person. See docs/TRUVERA_LINK.md.
+
+// One row per scheme version Truvera has sent. A scheme may be run only while at
+// least one of its versions is `approved`.
+model TruveraSchemeVersion {
+  id         String   @id @default(cuid())
+  code       String   @db.VarChar(50)
+  version    String   @db.VarChar(40)
+  name       String   @db.VarChar(200)
+  status     String   @db.VarChar(20) // approved | retired
+  approvalId String   @db.VarChar(100)
+  approvedAt DateTime
+  content    String // JSON, exactly as Truvera sent it
+  receivedAt DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([code, version])
+  @@index([code, status])
+  @@map("truvera_scheme_versions")
+}
+
+// One row per (person, role). Only `authorised`, in date, for a listed scheme counts.
+model TruveraPersonnel {
+  id          String    @id @default(cuid())
+  userId      String
+  role        String    @db.VarChar(20) // examiner | invigilator | trainer
+  status      String    @db.VarChar(20) // authorised | suspended | withdrawn | proposed
+  schemeCodes String // JSON array of scheme codes
+  validTo     DateTime?
+  receivedAt  DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, role])
+  @@index([role, status])
+  @@map("truvera_personnel")
+}
+
+// Outgoing events to Truvera. `id` is the event id Truvera de-duplicates on, so a
+// transition is queued once (primary key) and sent until Truvera accepts it.
+// Ids only: no names, numbers or other personal data are ever stored here.
+model TruveraEvent {
+  id         String    @id @db.VarChar(120)
+  type       String    @db.VarChar(40)
+  occurredAt DateTime
+  createdAt  DateTime  @default(now())
+  sentAt     DateTime?
+  attempts   Int       @default(0)
+  lastError  String?
+
+  @@index([sentAt, attempts])
+  @@map("truvera_events")
 }

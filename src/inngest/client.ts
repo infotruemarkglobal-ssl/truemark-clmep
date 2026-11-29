@@ -23,4 +23,5 @@ export const EVENTS = {
   SCAN_UPLOAD:               "upload/scan.requested",
   BREACH_REPORTED:           "breach/reported",
   APPLICATION_AUTO_APPROVE:  "application/auto-approve-check",
+  TRUVERA_EVENTS_FLUSH:      "truvera/events.flush",
 } as const;

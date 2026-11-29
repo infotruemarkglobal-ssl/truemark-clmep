@@ -6,6 +6,7 @@ import { auditLog } from "@/lib/audit";
 import { inngest, EVENTS } from "@/inngest/client";
 import { z } from "zod";
 import { CACHE_TAGS } from "@/lib/cache";
+import { schemeRunnable } from "@/lib/truvera-governance";
 
 const schema = z.object({ courseId: z.string() });
 
@@ -21,6 +22,13 @@ export async function POST(req: NextRequest) {
 
   const course = await db.course.findUnique({ where: { id: courseId, status: "PUBLISHED" } });
   if (!course) return NextResponse.json({ error: "Course not found" }, { status: 404 });
+
+  // A course for a scheme the certification body has not approved is not on offer (off until TRUVERA_ENFORCE=true).
+  if (course.schemeId) {
+    const scheme = await db.certificationScheme.findUnique({ where: { id: course.schemeId }, select: { code: true } });
+    const runnable = await schemeRunnable(scheme?.code);
+    if (!runnable.ok) return NextResponse.json({ error: runnable.error }, { status: 422 });
+  }
 
   if (course.price > 0) {
     return NextResponse.json(

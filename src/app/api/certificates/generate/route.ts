@@ -9,6 +9,7 @@ import { z } from "zod";
 import { USER_ROLES } from "@/lib/constants";
 import { can } from "@/lib/permissions";
 import { CACHE_TAGS } from "@/lib/cache";
+import { queueTruveraEvent } from "@/lib/truvera-outbound";
 
 const schema = z.object({
   attemptId: z.string(),
@@ -165,6 +166,8 @@ export async function POST(req: NextRequest) {
       entityId: certDecision.id,
       metadata: { decision, attemptId, candidateId: attempt.userId, justification },
     });
+    // Tell Truvera a certification decision was taken (id only). Best effort: never blocks or undoes the decision.
+    await queueTruveraEvent("decision.taken", certDecision.id);
   }
 
   // C3: Guard — an "approved" decision must only proceed to certificate issuance
@@ -305,6 +308,9 @@ export async function POST(req: NextRequest) {
   }
 
   revalidateTag(CACHE_TAGS.certificate, {});
+
+  // Tell Truvera a certificate was issued (id only) so its register refreshes now, not at the next scheduled read.
+  await queueTruveraEvent("certificate.issued", certificate.id);
 
   // Notification is best-effort — failure must not roll back the certificate.
   await db.notification.create({

@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { cacheQuery, CACHE_TAGS } from "@/lib/cache";
 import CourseCatalog from "@/components/courses/CourseCatalog";
 import PaymentToast from "@/components/courses/PaymentToast";
+import { offerableSchemeCodes } from "@/lib/truvera-governance";
 
 export const metadata: Metadata = { title: "Courses" };
 
@@ -15,7 +16,7 @@ export default async function CoursesPage({
   const { payment } = await searchParams;
   const session = await auth();
 
-  const [courses, enrolments] = await Promise.all([
+  const [allCourses, enrolments] = await Promise.all([
     cacheQuery(
       () => db.course.findMany({
         where: { status: "PUBLISHED" },
@@ -42,6 +43,11 @@ export default async function CoursesPage({
         )
       : Promise.resolve([]),
   ]);
+
+  // Only courses whose scheme the certification body has approved are offered (everything is, until TRUVERA_ENFORCE=true).
+  // Read live, outside the cached course query, so an approval or a retirement shows at once.
+  const offerable = await offerableSchemeCodes();
+  const courses = offerable ? allCourses.filter((c) => !c.scheme || offerable.has(c.scheme.code)) : allCourses;
 
   const enrolmentMap = Object.fromEntries(
     enrolments.map((e) => [e.courseId, { progress: e.progress, status: e.status }])

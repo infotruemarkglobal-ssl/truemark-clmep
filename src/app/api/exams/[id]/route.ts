@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { auditLog } from "@/lib/audit";
 import { can } from "@/lib/permissions";
 import { rateLimit } from "@/lib/rate-limit";
+import { schemeRunnable } from "@/lib/truvera-governance";
 
 // POST /api/exams/[id] — start an exam attempt
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -52,6 +53,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     },
   });
   if (!examPaper) return NextResponse.json({ error: "Exam not found" }, { status: 404 });
+
+  // The certification body (Truvera) governs which schemes may be run: a real exam for a scheme with no approved version cannot be
+  // started (off until TRUVERA_ENFORCE=true). Practice papers carry no certification weight and are not held to this.
+  if (!examPaper.isPractice) {
+    const runnable = await schemeRunnable(examPaper.scheme?.code);
+    if (!runnable.ok) return NextResponse.json({ error: runnable.error }, { status: 422 });
+  }
 
   // C6: Enrolment gate — a candidate must be enrolled in the scheme linked to
   // this exam paper before they can start an attempt. The enrolment record is
